@@ -130,8 +130,8 @@ jobs:
           npx -y "$OVSX" publish "dist/pasteshield-ai-secret-sanitizer-${VERSION}.vsix" -p "$OVSX_PAT" --skip-duplicate
 
   publish-npm:
-    # On while the repository variable NPM_PUBLISH is true (#12). The first versions go through the secret NPM_TOKEN,
-    # staged when npm asks for 2FA; once npm trusted publishing is registered for this workflow, drop the token.
+    # On while the repository variable NPM_PUBLISH is true (#12). npm trusted publishing (OIDC) only: no token,
+    # no staged fallback, so a failed publish fails the release loudly (#32).
     name: npm (pasteshield)
     needs: [build, release]
     if: vars.NPM_PUBLISH == 'true'
@@ -149,23 +149,14 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Publish with provenance
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           if [ "$(npm view "pasteshield@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
             echo "npm already serves pasteshield@$VERSION."
             exit 0
           fi
-          if npx -y "$NPM" publish --provenance --access public --ignore-scripts 2>publish.err; then
-            test "$(npm view "pasteshield@$VERSION" version)" = "$VERSION"
-            exit 0
-          fi
-          cat publish.err >&2
-          grep -q EOTP publish.err || exit 1
-          # The token may not publish without 2FA (npm restricts such tokens, #12): stage the version instead;
-          # it goes live once a maintainer approves it with 2FA under Staged Packages on npmjs.com.
-          npx -y "$NPM" stage publish --provenance --access public --ignore-scripts
-          echo "::warning title=npm staged::pasteshield@$VERSION is staged; approve it with 2FA under Staged Packages in the npm account settings (#12)."
+          npx -y "$NPM" publish --provenance --access public --ignore-scripts
+          test "$(npm view "pasteshield@$VERSION" version)" = "$VERSION"
 
   publish-mcp-registry:
     name: Official MCP Registry (GitHub OIDC)
